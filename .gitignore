@@ -94,10 +94,10 @@ models/*.onnx
 
 # Mypy cache
 .mypy_cache/
-logs
 venv
 .venv
 mlruns
 notebooks
 reports
 refernces
+outputs

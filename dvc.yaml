@@ -11,7 +11,6 @@ stages:
     outs:
       - data/processed/train.csv
       - data/processed/test.csv
-
   train_model:
     cmd: python src/models/train_model.py
     deps:
@@ -22,16 +21,21 @@ stages:
       - data.train_path
       - data.drop_columns
       - regression
+      - mlflow
     outs:
       - models/model.pkl
+      - models/all_models
+      - reports/all_models.json
+      - reports/mlflow_run_id.txt
     metrics:
       - models/study_summary.json:
           cache: false
-
   predict_model:
     cmd: python src/models/predict_model.py
     deps:
       - models/model.pkl
+      - reports/all_models.json
+      - reports/mlflow_run_id.txt
       - data/processed/test.csv
       - src/models/predict_model.py
     params:
@@ -40,8 +44,10 @@ stages:
       - regression.target
       - regression.model_path
       - predict
+      - mlflow
     outs:
       - outputs/predictions.csv
+      - outputs/all_models
     metrics:
       - outputs/metrics.json:
           cache: false

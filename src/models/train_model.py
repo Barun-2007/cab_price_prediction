@@ -1,10 +1,11 @@
 import json
 import logging
+import os
 import pathlib
-import mlflow.data
-import joblib
 import mlflow
+import mlflow.data
 import mlflow.sklearn
+import joblib
 import numpy as np
 import optuna
 import pandas as pd
@@ -13,13 +14,12 @@ from imblearn.over_sampling import ADASYN
 from imblearn.pipeline import Pipeline
 from lightgbm import LGBMClassifier, LGBMRegressor
 from mlflow.models import infer_signature
+from mlflow.tracking import MlflowClient
 from optuna.trial import FixedTrial
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import (
-    ElasticNet, LogisticRegression, SGDClassifier, SGDRegressor,
-)
+from sklearn.linear_model import ElasticNet, LogisticRegression, SGDClassifier, SGDRegressor
 from sklearn.metrics import classification_report, f1_score
 from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline as SkPipeline
@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 PARAMS_PATH = ROOT / "params.yaml"
 def load_params(path=PARAMS_PATH):
-    logger.info("Loading params from %s", path)
     with open(path, "r") as f:
         return yaml.safe_load(f)
 def resolve_path(p, root=ROOT):
@@ -40,36 +39,50 @@ def resolve_path(p, root=ROOT):
 PARAMS = load_params()
 GENERAL = PARAMS["general"]
 SEED = GENERAL["seed"]
+def setup_logging(log_path=None):
+    handlers = [logging.StreamHandler()]
+    if log_path:
+        log_path = pathlib.Path(log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(log_path))
+    logging.basicConfig(level=getattr(logging, GENERAL.get("log_level", "INFO")), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s", handlers=handlers, force=True)
 def setup_mlflow():
     cfg = PARAMS.get("mlflow", {})
-    uri = cfg.get("tracking_uri") or f"sqlite:///{(ROOT / 'mlflow.db').as_posix()}"
+    uri = os.environ.get("MLFLOW_TRACKING_URI") or cfg.get("tracking_uri") or f"sqlite:///{(ROOT / 'mlflow.db').as_posix()}"
     mlflow.set_tracking_uri(uri)
     mlflow.set_experiment(cfg.get("experiment_name", "default"))
+    logger.info("MLflow tracking uri: %s", uri)
     return cfg
 def log_dataset(df, csv_path, name, context, target=None):
-    """Register a dataset on the active run and upload the source CSV."""
     dataset = mlflow.data.from_pandas(df, source=str(csv_path), name=name, targets=target)
     mlflow.log_input(dataset, context=context)
     mlflow.log_artifact(str(csv_path), artifact_path="data")
     logger.info("Logged %s dataset (%d rows) from %s", name, len(df), csv_path)
+def log_project_files():
+    for p in sorted((ROOT / "src").rglob("*.py")):
+        mlflow.log_artifact(str(p), "code/" + p.parent.relative_to(ROOT).as_posix())
+    for n in ["params.yaml", "dvc.yaml", "dvc.lock"]:
+        p = ROOT / n
+        if p.exists():
+            mlflow.log_artifact(str(p), "config")
+    bf_log = resolve_path(PARAMS["build_features"].get("log_file", "logs/build_features.log"))
+    if bf_log.exists():
+        mlflow.log_artifact(str(bf_log), "logs")
 def split_feature_types(X):
     numeric = X.select_dtypes(include=[np.number, "bool"]).columns.tolist()
     datetime_cols = X.select_dtypes(include=["datetime", "datetimetz", "timedelta"]).columns.tolist()
     categorical = [c for c in X.columns if c not in numeric and c not in datetime_cols]
     if datetime_cols:
-        logger.warning("Datetime columns are ignored (engineer features from them first): %s", datetime_cols)
+        logger.warning("Datetime columns are ignored: %s", datetime_cols)
     logger.info("Found %d numeric and %d categorical features", len(numeric), len(categorical))
     return numeric, categorical
-def build_classification_preprocessor(X):
+def build_preprocessor(X):
     numeric, categorical = split_feature_types(X)
-    numeric_transformer = SkPipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])
-    categorical_transformer = SkPipeline([("imputer", SimpleImputer(strategy="most_frequent")), ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=True, dtype=np.float64))])
-    return ColumnTransformer([("num", numeric_transformer, numeric), ("cat", categorical_transformer, categorical)])
-def build_regression_preprocessor(X):
-    numeric, categorical = split_feature_types(X)
-    numeric_transformer = SkPipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])
-    categorical_transformer = SkPipeline([("imputer", SimpleImputer(strategy="most_frequent")), ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=True, dtype=np.float64))])
-    return ColumnTransformer([("num", numeric_transformer, numeric), ("cat", categorical_transformer, categorical)])
+    num = SkPipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])
+    cat = SkPipeline([("imputer", SimpleImputer(strategy="most_frequent")), ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=True, dtype=np.float64))])
+    return ColumnTransformer([("num", num, numeric), ("cat", cat, categorical)])
+build_classification_preprocessor = build_preprocessor
+build_regression_preprocessor = build_preprocessor
 def suggest_one(trial, key, spec, high=None):
     kind = spec["type"]
     if kind == "int":
@@ -97,11 +110,7 @@ def make_suggester(model_cls, prefix, cfg):
         kwargs = suggest_kwargs(trial, prefix, cfg["params"])
         return model_cls(**{**kwargs, **fixed, "random_state": SEED})
     return suggest
-SOLVERS_BY_PENALTY = {
-    "l2": {"lbfgs", "liblinear", "saga", "newton-cg", "sag"},
-    "l1": {"liblinear", "saga"},
-    "elasticnet": {"saga"},
-}
+SOLVERS_BY_PENALTY = {"l2": {"lbfgs", "liblinear", "saga", "newton-cg", "sag"}, "l1": {"liblinear", "saga"}, "elasticnet": {"saga"}}
 def make_logreg_suggester(prefix, cfg):
     specs = cfg["params"]
     def suggest(trial):
@@ -120,21 +129,8 @@ def make_logreg_suggester(prefix, cfg):
             kwargs["l1_ratio"] = suggest_one(trial, f"{prefix}_l1_ratio", specs["l1_ratio"])
         return LogisticRegression(**kwargs)
     return suggest
-CLASSIFIER_CLASSES = {
-    "xgb": XGBClassifier,
-    "lgbm": LGBMClassifier,
-    "rf": RandomForestClassifier,
-    "sgd": SGDClassifier,
-    "dt": DecisionTreeClassifier,
-}
-REGRESSOR_CLASSES = {
-    "xgb": XGBRegressor,
-    "lgbm": LGBMRegressor,
-    "rf": RandomForestRegressor,
-    "sgd": SGDRegressor,
-    "elasticnet": ElasticNet,
-    "dt": DecisionTreeRegressor,
-}
+CLASSIFIER_CLASSES = {"xgb": XGBClassifier, "lgbm": LGBMClassifier, "rf": RandomForestClassifier, "sgd": SGDClassifier, "dt": DecisionTreeClassifier}
+REGRESSOR_CLASSES = {"xgb": XGBRegressor, "lgbm": LGBMRegressor, "rf": RandomForestRegressor, "sgd": SGDRegressor, "elasticnet": ElasticNet, "dt": DecisionTreeRegressor}
 def build_space(classes, models_cfg, custom=None):
     custom = custom or {}
     space = {}
@@ -182,7 +178,6 @@ def run_study(objective, n_trials, metric_name):
     logger.info("best_params: %s", study.best_params)
     return study
 def best_trial_per_model(study):
-    """Return ({model: best completed trial}, {model: completed trial count})."""
     best, counts = {}, {}
     for t in study.trials:
         if t.state != optuna.trial.TrialState.COMPLETE:
@@ -194,10 +189,16 @@ def best_trial_per_model(study):
         if name not in best or t.value > best[name].value:
             best[name] = t
     return best, counts
+def rebuild_pipeline(params, preprocessor, space, resampler_factory=None):
+    trial = FixedTrial(params)
+    model_name = trial.suggest_categorical("model", list(space))
+    logger.info("Rebuilding pipeline with model: %s", model_name)
+    model = space[model_name](trial)
+    resampler = resampler_factory() if resampler_factory else None
+    return build_pipeline(preprocessor, model, resampler)
+def rebuild_best_pipeline(study, preprocessor, space, resampler_factory=None):
+    return rebuild_pipeline(study.best_params, preprocessor, space, resampler_factory)
 def log_all_models(study, train_data, target, metric_name, models_dir):
-    """Fit every model family with its own best params and log each as a nested
-    child run (the "+" expander under the parent run in the MLflow UI).
-    Must be called while the parent run is active. Returns an index dict."""
     X = train_data.drop(columns=[target])
     y = train_data[target]
     best, counts = best_trial_per_model(study)
@@ -208,7 +209,7 @@ def log_all_models(study, train_data, target, metric_name, models_dir):
     for name, t in sorted(best.items(), key=lambda kv: kv[1].value, reverse=True):
         params = {(k[len(name) + 1:] if k.startswith(f"{name}_") else k): v for k, v in t.params.items() if k != "model"}
         try:
-            pipe = rebuild_pipeline(t.params, build_regression_preprocessor(X), REGRESSOR_SPACE)
+            pipe = rebuild_pipeline(t.params, build_preprocessor(X), REGRESSOR_SPACE)
             pipe.fit(X, y)
         except Exception as e:
             logger.warning("Skipping %s: refit with best params failed (%s)", name, e)
@@ -221,31 +222,16 @@ def log_all_models(study, train_data, target, metric_name, models_dir):
             mlflow.log_param("best_trial_number", t.number)
             mlflow.log_param("n_completed_trials", counts[name])
             mlflow.log_metric(f"best_cv_{metric_name}", t.value)
-            signature = infer_signature(X, pipe.predict(X))
+            sample = X.head(100)
+            signature = infer_signature(sample, pipe.predict(sample))
             try:
                 mlflow.sklearn.log_model(pipe, name="model", serialization_format="cloudpickle", signature=signature, input_example=X.head(5))
             except Exception as e:
                 logger.warning("log_model failed for %s (%s); logging joblib file instead", name, e)
                 mlflow.log_artifact(str(model_path), artifact_path="model_joblib")
-            index[name] = {
-                "run_id": child.info.run_id,
-                "model_path": str(model_path),
-                f"best_cv_{metric_name}": t.value,
-                "best_trial_number": t.number,
-                "is_overall_best": t.number == overall_best,
-                "params": params,
-            }
+            index[name] = {"run_id": child.info.run_id, "model_path": str(model_path), f"best_cv_{metric_name}": t.value, "best_trial_number": t.number, "is_overall_best": t.number == overall_best, "params": params}
         logger.info("Logged nested run for %s (cv %s=%.4f)", name, metric_name, t.value)
     return index
-def rebuild_pipeline(params, preprocessor, space, resampler_factory=None):
-    trial = FixedTrial(params)
-    model_name = trial.suggest_categorical("model", list(space))
-    logger.info("Rebuilding pipeline with model: %s", model_name)
-    model = space[model_name](trial)
-    resampler = resampler_factory() if resampler_factory else None
-    return build_pipeline(preprocessor, model, resampler)
-def rebuild_best_pipeline(study, preprocessor, space, resampler_factory=None):
-    return rebuild_pipeline(study.best_params, preprocessor, space, resampler_factory)
 def prepare_classification_data(train_data, test_data, target=None):
     target = target or PARAMS["classification"]["target"]
     X_train = train_data.drop(target, axis=1)
@@ -257,13 +243,12 @@ def prepare_classification_data(train_data, test_data, target=None):
     return X_train, X_test, y_train, y_test, le
 def tune_classifier(X_train, y_train, n_trials=None):
     cfg = PARAMS["classification"]
-    preprocessor = build_classification_preprocessor(X_train)
+    preprocessor = build_preprocessor(X_train)
     cv = StratifiedKFold(n_splits=cfg["cv_splits"], shuffle=True, random_state=SEED)
     objective = make_objective(X_train, y_train, preprocessor, CLASSIFIER_SPACE, cv, scoring=cfg["scoring"], resampler_factory=make_adasyn)
     return run_study(objective, n_trials or cfg["n_trials"], cfg["scoring"])
 def evaluate_classifier(study, X_train, y_train, X_test, y_test, le=None):
-    preprocessor = build_classification_preprocessor(X_train)
-    pipe = rebuild_best_pipeline(study, preprocessor, CLASSIFIER_SPACE, make_adasyn)
+    pipe = rebuild_best_pipeline(study, build_preprocessor(X_train), CLASSIFIER_SPACE, make_adasyn)
     pipe.fit(X_train, y_train)
     pred = pipe.predict(X_test)
     logger.info("test f1_macro: %.4f", f1_score(y_test, pred, average="macro"))
@@ -274,15 +259,14 @@ def regression_tuning(train_data, target=None, n_trials=None):
     target = target or cfg["target"]
     X = train_data.drop(columns=[target])
     y = train_data[target]
-    preprocessor = build_regression_preprocessor(X)
     cv = KFold(n_splits=cfg["cv_splits"], shuffle=True, random_state=SEED)
-    objective = make_objective(X, y, preprocessor, REGRESSOR_SPACE, cv, scoring=cfg["scoring"])
+    objective = make_objective(X, y, build_preprocessor(X), REGRESSOR_SPACE, cv, scoring=cfg["scoring"])
     return run_study(objective, n_trials or cfg["n_trials"], cfg["scoring"])
 def fit_best_regressor(study, train_data, target=None):
     target = target or PARAMS["regression"]["target"]
     X = train_data.drop(columns=[target])
     y = train_data[target]
-    pipe = rebuild_best_pipeline(study, build_regression_preprocessor(X), REGRESSOR_SPACE)
+    pipe = rebuild_best_pipeline(study, build_preprocessor(X), REGRESSOR_SPACE)
     pipe.fit(X, y)
     return pipe
 def load_train_data():
@@ -302,24 +286,34 @@ def load_train_data():
     if len(data) != before:
         logger.warning("Dropped %d rows with missing target", before - len(data))
     return data
+def register_best_model(model_info, run_id, mlflow_cfg, study, metric_name):
+    name = mlflow_cfg.get("registered_model_name", "cab_price_model")
+    alias = mlflow_cfg.get("model_alias", "champion")
+    client = MlflowClient()
+    version = getattr(model_info, "registered_model_version", None)
+    if version is None:
+        version = max(int(v.version) for v in client.search_model_versions(f"name='{name}'"))
+    version = str(version)
+    client.set_registered_model_alias(name, alias, version)
+    tags = {"run_id": run_id, "best_model": str(study.best_params.get("model")), f"best_cv_{metric_name}": str(study.best_value), "seed": str(SEED)}
+    for k, v in tags.items():
+        client.set_model_version_tag(name, version, k, v)
+    mlflow.set_tags({"registered_model_name": name, "registered_model_version": version, "registered_model_alias": alias})
+    logger.info("Registered model %s version %s with alias %s", name, version, alias)
+    return name, version
 def main():
     cfg = PARAMS["regression"]
+    setup_logging(resolve_path(cfg.get("log_path", "logs/train.log")))
     mlflow_cfg = setup_mlflow()
     train_data = load_train_data()
     target = cfg["target"]
-    with mlflow.start_run(run_name="exp1") as run:
-        mlflow.log_params({
-            "seed": SEED,
-            "n_trials": cfg["n_trials"],
-            "cv_splits": cfg["cv_splits"],
-            "scoring": cfg["scoring"],
-            "n_train_rows": len(train_data),
-        })
-        mlflow.log_artifact(str(PARAMS_PATH))
+    with mlflow.start_run(run_name=mlflow_cfg.get("train_run_name", "exp1")) as run:
+        mlflow.set_tags({"stage": "train", "task": "regression", "target": target})
+        mlflow.log_params({"seed": SEED, "n_trials": cfg["n_trials"], "cv_splits": cfg["cv_splits"], "scoring": cfg["scoring"], "n_train_rows": len(train_data)})
+        log_project_files()
         train_csv = resolve_path(PARAMS["data"]["train_path"])
         log_dataset(train_data, train_csv, name="train", context="training", target=target)
         study = regression_tuning(train_data)
-        logger.info("Best parameters: %s", study.best_params)
         mlflow.log_params({f"best_{k}": v for k, v in study.best_params.items()})
         mlflow.log_metric(f"best_cv_{cfg['scoring']}", study.best_value)
         for t in study.trials:
@@ -332,30 +326,27 @@ def main():
         index_path = resolve_path(mlflow_cfg.get("models_index_path", "reports/all_models.json"))
         index_path.parent.mkdir(parents=True, exist_ok=True)
         index_path.write_text(json.dumps(index, indent=2, default=str))
-        mlflow.log_artifact(str(index_path))
-        logger.info("Saved all-models index to %s", index_path)
+        mlflow.log_artifact(str(index_path), "reports")
         model = fit_best_regressor(study, train_data)
         joblib.dump(model, model_path)
         logger.info("Saved model to %s", model_path)
         X = train_data.drop(columns=[target])
-        signature = infer_signature(X, model.predict(X))
-        mlflow.log_dict(signature.to_dict(), "model/signature.json")
-        try:
-            mlflow.sklearn.log_model(model, name="model", serialization_format="cloudpickle", signature=signature, input_example=X.head(5))
-        except Exception as e:
-            logger.warning("mlflow.sklearn.log_model failed (%s); logging joblib file instead", e)
-            mlflow.log_artifact(str(model_path), artifact_path="model_joblib")
+        sample = X.head(100)
+        signature = infer_signature(sample, model.predict(sample))
+        reg_name = mlflow_cfg.get("registered_model_name", "cab_price_model")
+        model_info = mlflow.sklearn.log_model(model, name="model", serialization_format="cloudpickle", signature=signature, input_example=X.head(5), registered_model_name=reg_name)
+        register_best_model(model_info, run.info.run_id, mlflow_cfg, study, cfg["scoring"])
         summary_path = resolve_path(cfg["summary_path"])
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(json.dumps({f"best_cv_{cfg['scoring']}": study.best_value, "best_params": study.best_params, "n_trials": len(study.trials)}, indent=2, default=str))
-        mlflow.log_artifact(str(summary_path))
-        logger.info("Saved study summary to %s", summary_path)
+        mlflow.log_artifact(str(summary_path), "reports")
         run_id_path = resolve_path(mlflow_cfg.get("run_id_path", "reports/mlflow_run_id.txt"))
         run_id_path.parent.mkdir(parents=True, exist_ok=True)
         run_id_path.write_text(run.info.run_id)
+        mlflow.log_artifact(str(run_id_path), "reports")
+        logger.info("Training finished. Run id: %s", run.info.run_id)
+        log_file = resolve_path(cfg.get("log_path", "logs/train.log"))
+        if log_file.exists():
+            mlflow.log_artifact(str(log_file), "logs")
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=getattr(logging, GENERAL.get("log_level", "INFO")),
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-    )
     main()

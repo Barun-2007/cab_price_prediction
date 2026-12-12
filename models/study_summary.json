@@ -1,12 +1,13 @@
 {
-  "best_cv_r2": 0.8169519970178257,
+  "best_cv_r2": 0.8208578751627165,
   "best_params": {
-    "model": "xgb",
-    "xgb_n_estimators": 241,
-    "xgb_learning_rate": 0.03689116346650112,
-    "xgb_max_depth": 12,
-    "xgb_min_child_weight": 19,
-    "xgb_subsample": 0.3676961829704586
+    "model": "rf",
+    "rf_n_estimators": 130,
+    "rf_max_depth": 14,
+    "rf_min_samples_split": 3,
+    "rf_min_samples_leaf": 1,
+    "rf_max_features": "log2",
+    "rf_bootstrap": false
   },
   "n_trials": 30
 }
