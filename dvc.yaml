@@ -1,0 +1,47 @@
+stages:
+  build_features:
+    cmd: python src/features/build_features.py
+    deps:
+      - data/raw/uber.csv
+      - src/features/build_features.py
+      - src/features/feature_defines.py
+    params:
+      - general.seed
+      - build_features
+    outs:
+      - data/processed/train.csv
+      - data/processed/test.csv
+
+  train_model:
+    cmd: python src/models/train_model.py
+    deps:
+      - data/processed/train.csv
+      - src/models/train_model.py
+    params:
+      - general.seed
+      - data.train_path
+      - data.drop_columns
+      - regression
+    outs:
+      - models/model.pkl
+    metrics:
+      - models/study_summary.json:
+          cache: false
+
+  predict_model:
+    cmd: python src/models/predict_model.py
+    deps:
+      - models/model.pkl
+      - data/processed/test.csv
+      - src/models/predict_model.py
+    params:
+      - data.test_path
+      - data.drop_columns
+      - regression.target
+      - regression.model_path
+      - predict
+    outs:
+      - outputs/predictions.csv
+    metrics:
+      - outputs/metrics.json:
+          cache: false

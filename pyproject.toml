@@ -1,0 +1,28 @@
+[project]
+name = "cab-price-prediction"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Barun_rawat", email = "maheshbhattnagar2008@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "catboost>=1.2.10",
+    "feature-engine>=1.9.4",
+    "imblearn>=0.0",
+    "joblib>=1.6.0",
+    "lightgbm>=4.7.0",
+    "mlflow>=3.18.1",
+    "optuna>=5.1.0",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.9.1",
+    "xgboost>=3.4.1",
+]
+
+[project.scripts]
+cab-price-prediction = "cab_price_prediction:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13.0"]
+build-backend = "uv_build"

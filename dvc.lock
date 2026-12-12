@@ -1,0 +1,143 @@
+schema: '2.0'
+stages:
+  build_features:
+    cmd: python src/features/build_features.py
+    deps:
+    - path: data/raw/uber.csv
+      hash: md5
+      md5: 81476f745ef59903b1d29e50f143f958
+      size: 17804900
+    - path: src/features/build_features.py
+      hash: md5
+      md5: 3afc5ec8b674a46f302840a1d748b0d8
+      size: 3396
+    - path: src/features/feature_defines.py
+      hash: md5
+      md5: 64a9ae70865ed045e56f4e07a4f61375
+      size: 2434
+    params:
+      params.yaml:
+        build_features:
+          test_split: 0.3
+          raw_path:
+          - data
+          - raw
+          - uber.csv
+          output_path:
+          - data
+          - processed
+          train_file: train.csv
+          test_file: test.csv
+          log_file: build_features.log
+          log_level: INFO
+        general.seed: 31
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 25869ab1b94dd3ee181fec749800583a
+      size: 6633024
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 01a24c19b1184d87dc1c68e406d1bc21
+      size: 15489370
+  train_model:
+    cmd: python src/models/train_model.py
+    deps:
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 01a24c19b1184d87dc1c68e406d1bc21
+      size: 15489370
+    - path: src/models/train_model.py
+      hash: md5
+      md5: 7a80b0c3ca152445457cbbe873aedbe7
+      size: 18912
+    params:
+      params.yaml:
+        data.drop_columns:
+        - passenger_id
+        data.train_path:
+        - data
+        - processed
+        - train.csv
+        general.seed: 31
+        regression:
+          target: fare_amount
+          n_trials: 30
+          cv_splits: 5
+          scoring: r2
+          model_path: models/model.pkl
+          summary_path: models/study_summary.json
+          models:
+            xgb:
+              fixed:
+                eval_metric: rmse
+                n_jobs: -1
+              params:
+                n_estimators:
+                  type: int
+                  low: 50
+                  high: 300
+                learning_rate:
+                  type: float
+                  low: 0.01
+                  high: 0.1
+                  log: true
+                max_depth:
+                  type: int
+                  low: 2
+                  high: 12
+                min_child_weight:
+                  type: int
+                  low: 1
+                  high: 20
+                subsample:
+                  type: float
+                  low: 0.2
+                  high: 1.0
+    outs:
+    - path: models/model.pkl
+      hash: md5
+      md5: d7cda04e19d11a0b6d9e6f548594c8ce
+      size: 4399097
+    - path: models/study_summary.json
+      hash: md5
+      md5: be71a9d2187a5cedb344109fd505bd57
+      size: 283
+  predict_model:
+    cmd: python src/models/predict_model.py
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 25869ab1b94dd3ee181fec749800583a
+      size: 6633024
+    - path: models/model.pkl
+      hash: md5
+      md5: d7cda04e19d11a0b6d9e6f548594c8ce
+      size: 4399097
+    - path: src/models/predict_model.py
+      hash: md5
+      md5: 9349aa21adef7b81eba402e2fe60b77b
+      size: 8323
+    params:
+      params.yaml:
+        data.drop_columns:
+        - passenger_id
+        data.test_path:
+        - data
+        - processed
+        - test.csv
+        predict:
+          output_path: outputs/predictions.csv
+          metrics_path: outputs/metrics.json
+          log_path: logs/prediction.log
+        regression.model_path: models/model.pkl
+        regression.target: fare_amount
+    outs:
+    - path: outputs/metrics.json
+      hash: md5
+      md5: bf41c3785a089eca7237e3b5269872b6
+      size: 153
+    - path: outputs/predictions.csv
+      hash: md5
+      md5: 4d6dd33cf69bc0b48d9855a2bf3f89a2
+      size: 2024869
