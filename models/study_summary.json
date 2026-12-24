@@ -1,0 +1,16 @@
+{
+  "best_cv_r2": 0.8084635394733797,
+  "best_params": {
+    "model": "lgbm",
+    "lgbm_max_depth": 6,
+    "lgbm_num_leaves": 49,
+    "lgbm_n_estimators": 51,
+    "lgbm_learning_rate": 0.09429856717717619,
+    "lgbm_min_child_samples": 10,
+    "lgbm_subsample": 0.6039920409191949,
+    "lgbm_colsample_bytree": 0.6268028742510099,
+    "lgbm_reg_alpha": 2.877377382311039,
+    "lgbm_reg_lambda": 0.06037569519396002
+  },
+  "n_trials": 30
+}

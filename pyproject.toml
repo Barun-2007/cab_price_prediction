@@ -1,0 +1,42 @@
+[build-system]
+requires = ["flit_core >=3.2,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "cab_price"
+version = "0.0.1"
+description = "It predicts price for a particular distance so that you are not charged more than what you have should pay"
+authors = [
+  { name = "Barun" },
+]
+
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    
+]
+requires-python = "~=3.10.0"
+dependencies = [
+    "dvc[s3]>=3.67.1",
+    "feature-engine>=1.9.4",
+    "imblearn>=0.0",
+    "lightgbm>=4.7.0",
+    "mlflow>=3.18.2",
+    "optuna>=5.1.0",
+    "pip>=26.3.1",
+    "xgboost>=3.2.0",
+]
+
+
+[tool.ruff]
+line-length = 99
+src = ["cab_price"]
+include = ["pyproject.toml", "cab_price/**/*.py"]
+
+[tool.ruff.lint]
+extend-select = ["I"]  # Add import sorting
+
+[tool.ruff.lint.isort]
+known-first-party = ["cab_price"]
+force-sort-within-sections = true
+

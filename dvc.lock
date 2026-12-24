@@ -1,0 +1,354 @@
+schema: '2.0'
+stages:
+  build_features:
+    cmd: python src/features/build_features.py
+    deps:
+    - path: data/raw/uber.csv
+      hash: md5
+      md5: 81476f745ef59903b1d29e50f143f958
+      size: 17804900
+    - path: src/features/build_features.py
+      hash: md5
+      md5: 8a9495f5ca48ab50e3d9f11698186aab
+      size: 3169
+    - path: src/features/feature_defines.py
+      hash: md5
+      md5: fb9d98a359ed5834b36643b3b01ba235
+      size: 1961
+    params:
+      params.yaml:
+        build_features:
+          test_split: 0.3
+          raw_path:
+          - data
+          - raw
+          - uber.csv
+          output_path:
+          - data
+          - processed
+          train_file: train.csv
+          test_file: test.csv
+          log_file: logs/build_features.log
+          log_level: INFO
+        general.seed: 31
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 1c480cf5c638d1420c9c5f351b6cae33
+      size: 6574239
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 41ec319416e2f73345cac1e8e7a5160a
+      size: 15352232
+  train_model:
+    cmd: python src/models/train_model.py
+    deps:
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 41ec319416e2f73345cac1e8e7a5160a
+      size: 15352232
+    - path: src/models/train_model.py
+      hash: md5
+      md5: ee79fad95057ebd4211c33f7f853301f
+      size: 19345
+    params:
+      params.yaml:
+        data.drop_columns: []
+        data.train_path:
+        - data
+        - processed
+        - train.csv
+        general.seed: 31
+        mlflow:
+          tracking_uri: sqlite:///mlflow.db
+          experiment_name: cab_price_prediction
+          train_run_name: exp1
+          run_id_path: reports/mlflow_run_id.txt
+          models_index_path: reports/all_models.json
+          registered_model_name: cab_price_model
+          model_alias: champion
+        regression:
+          target: fare_amount
+          n_trials: 30
+          cv_splits: 5
+          scoring: r2
+          model_path: models/model.pkl
+          models_dir: models/all_models
+          summary_path: models/study_summary.json
+          log_path: logs/train.log
+          models:
+            xgb:
+              fixed:
+                eval_metric: rmse
+                n_jobs: -1
+              params:
+                n_estimators:
+                  type: int
+                  low: 50
+                  high: 100
+                learning_rate:
+                  type: float
+                  low: 0.01
+                  high: 0.1
+                  log: true
+                max_depth:
+                  type: int
+                  low: 2
+                  high: 6
+                min_child_weight:
+                  type: int
+                  low: 1
+                  high: 20
+                subsample:
+                  type: float
+                  low: 0.5
+                  high: 1.0
+                colsample_bytree:
+                  type: float
+                  low: 0.5
+                  high: 1.0
+                reg_alpha:
+                  type: float
+                  low: 0.0
+                  high: 5.0
+                reg_lambda:
+                  type: float
+                  low: 0.0
+                  high: 5.0
+            lgbm:
+              fixed:
+                verbosity: -1
+                n_jobs: -1
+              params:
+                max_depth:
+                  type: int
+                  low: 3
+                  high: 6
+                num_leaves:
+                  type: int
+                  low: 4
+                  high: 50
+                  max_by_depth: true
+                n_estimators:
+                  type: int
+                  low: 50
+                  high: 100
+                learning_rate:
+                  type: float
+                  low: 0.01
+                  high: 0.1
+                  log: true
+                min_child_samples:
+                  type: int
+                  low: 10
+                  high: 30
+                subsample:
+                  type: float
+                  low: 0.6
+                  high: 1.0
+                colsample_bytree:
+                  type: float
+                  low: 0.6
+                  high: 1.0
+                reg_alpha:
+                  type: float
+                  low: 0.0
+                  high: 3.0
+                reg_lambda:
+                  type: float
+                  low: 0.0
+                  high: 3.0
+            rf:
+              fixed:
+                n_jobs: -1
+              params:
+                n_estimators:
+                  type: int
+                  low: 50
+                  high: 100
+                max_depth:
+                  type: int
+                  low: 2
+                  high: 6
+                min_samples_split:
+                  type: int
+                  low: 2
+                  high: 10
+                min_samples_leaf:
+                  type: int
+                  low: 1
+                  high: 10
+                max_features:
+                  type: categorical
+                  choices:
+                  - sqrt
+                  - log2
+                  - 
+                bootstrap:
+                  type: categorical
+                  choices:
+                  - true
+                  - false
+            sgd:
+              fixed: {}
+              params:
+                loss:
+                  type: categorical
+                  choices:
+                  - squared_error
+                  - huber
+                  - epsilon_insensitive
+                penalty:
+                  type: categorical
+                  choices:
+                  - l2
+                  - l1
+                  - elasticnet
+                alpha:
+                  type: float
+                  low: 0.01
+                  high: 1.0
+                  log: true
+                max_iter:
+                  type: int
+                  low: 500
+                  high: 1000
+                learning_rate:
+                  type: categorical
+                  choices:
+                  - invscaling
+                  - constant
+                  - adaptive
+                eta0:
+                  type: float
+                  low: 0.001
+                  high: 0.01
+                  log: true
+            elasticnet:
+              fixed: {}
+              params:
+                alpha:
+                  type: float
+                  low: 0.01
+                  high: 10.0
+                  log: true
+                l1_ratio:
+                  type: float
+                  low: 0.0
+                  high: 1.0
+                max_iter:
+                  type: int
+                  low: 1000
+                  high: 2000
+            dt:
+              fixed: {}
+              params:
+                criterion:
+                  type: categorical
+                  choices:
+                  - squared_error
+                  - friedman_mse
+                splitter:
+                  type: categorical
+                  choices:
+                  - best
+                  - random
+                max_depth:
+                  type: int
+                  low: 2
+                  high: 6
+                min_samples_split:
+                  type: int
+                  low: 2
+                  high: 10
+                min_samples_leaf:
+                  type: int
+                  low: 1
+                  high: 50
+                max_features:
+                  type: categorical
+                  choices:
+                  - 
+                  - sqrt
+                  - log2
+    outs:
+    - path: models/all_models
+      hash: md5
+      md5: d31574d0d7b43397e43a83616506d47a.dir
+      size: 1474869
+      nfiles: 6
+    - path: models/model.pkl
+      hash: md5
+      md5: 2a502b27855462fea3c23ea2bc366635
+      size: 240470
+    - path: models/study_summary.json
+      hash: md5
+      md5: 8b5a91a5b4e533995acebc8bd78e93a7
+      size: 438
+    - path: reports/all_models.json
+      hash: md5
+      md5: 231caca603befc485ed1e6c5939e4396
+      size: 2821
+    - path: reports/mlflow_run_id.txt
+      hash: md5
+      md5: 71983f641df64395816a0c2064c4cf7b
+      size: 32
+  predict_model:
+    cmd: python src/models/predict_model.py
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 1c480cf5c638d1420c9c5f351b6cae33
+      size: 6574239
+    - path: models/model.pkl
+      hash: md5
+      md5: 2a502b27855462fea3c23ea2bc366635
+      size: 240470
+    - path: reports/all_models.json
+      hash: md5
+      md5: 231caca603befc485ed1e6c5939e4396
+      size: 2821
+    - path: reports/mlflow_run_id.txt
+      hash: md5
+      md5: 71983f641df64395816a0c2064c4cf7b
+      size: 32
+    - path: src/models/predict_model.py
+      hash: md5
+      md5: dea4405fcdad14570bba743577af2896
+      size: 9843
+    params:
+      params.yaml:
+        data.drop_columns: []
+        data.test_path:
+        - data
+        - processed
+        - test.csv
+        mlflow:
+          tracking_uri: sqlite:///mlflow.db
+          experiment_name: cab_price_prediction
+          train_run_name: exp1
+          run_id_path: reports/mlflow_run_id.txt
+          models_index_path: reports/all_models.json
+          registered_model_name: cab_price_model
+          model_alias: champion
+        predict:
+          output_path: outputs/predictions.csv
+          metrics_path: outputs/metrics.json
+          log_path: logs/prediction.log
+          all_models_dir: outputs/all_models
+        regression.model_path: models/model.pkl
+        regression.target: fare_amount
+    outs:
+    - path: outputs/all_models
+      hash: md5
+      md5: 8d5751cbdbb7e148f5f9812fe1cc6916.dir
+      size: 14360010
+      nfiles: 7
+    - path: outputs/metrics.json
+      hash: md5
+      md5: 0ef0109c70fa79579e19baa41a56ea5d
+      size: 146
+    - path: outputs/predictions.csv
+      hash: md5
+      md5: c61da5341f61b195b3662f3d01a7bf35
+      size: 2475221

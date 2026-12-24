@@ -1,0 +1,163 @@
+build_features:
+  test_split: 0.3
+  raw_path: [data, raw, uber.csv]
+  output_path: [data, processed]
+  train_file: train.csv
+  test_file: test.csv
+  log_file: logs/build_features.log
+  log_level: INFO
+general:
+  seed: 31
+  imputer_seed: 42
+  adasyn_neighbors: 5
+  log_level: INFO
+data:
+  train_path: [data, processed, train.csv]
+  test_path: [data, processed, test.csv]
+  drop_columns: []
+predict:
+  output_path: outputs/predictions.csv
+  metrics_path: outputs/metrics.json
+  log_path: logs/prediction.log
+  all_models_dir: outputs/all_models
+classification:
+  target: Booking_Status
+  n_trials: 30
+  cv_splits: 5
+  scoring: accuracy
+  models:
+    xgb:
+      fixed: {eval_metric: logloss, n_jobs: -1}
+      params:
+        n_estimators: {type: int, low: 50, high: 100}
+        learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        max_depth: {type: int, low: 2, high: 6}
+        min_child_weight: {type: int, low: 1, high: 10}
+        subsample: {type: float, low: 0.6, high: 1.0}
+        colsample_bytree: {type: float, low: 0.6, high: 1.0}
+        gamma: {type: float, low: 0.0, high: 10.0}
+        reg_alpha: {type: float, low: 0.0, high: 10.0}
+        reg_lambda: {type: float, low: 0.0, high: 10.0}
+    lgbm:
+      fixed: {verbosity: -1, n_jobs: -1}
+      params:
+        max_depth: {type: int, low: 3, high: 6}
+        num_leaves: {type: int, low: 2, high: 50, max_by_depth: true}
+        n_estimators: {type: int, low: 50, high: 100}
+        learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        min_child_samples: {type: int, low: 10, high: 50}
+        subsample: {type: float, low: 0.6, high: 1.0}
+        colsample_bytree: {type: float, low: 0.6, high: 1.0}
+        reg_alpha: {type: float, low: 0.0, high: 3.0}
+        reg_lambda: {type: float, low: 0.0, high: 3.0}
+    rf:
+      fixed: {n_jobs: -1}
+      params:
+        class_weight: {type: categorical, choices: [balanced_subsample, balanced, null]}
+        max_features: {type: categorical, choices: [sqrt, log2, null]}
+        n_estimators: {type: int, low: 50, high: 100}
+        max_depth: {type: int, low: 2, high: 6}
+        min_samples_split: {type: int, low: 2, high: 10}
+        min_samples_leaf: {type: int, low: 1, high: 10}
+        bootstrap: {type: categorical, choices: [true, false]}
+    sgd:
+      fixed: {}
+      params:
+        loss: {type: categorical, choices: [hinge, log_loss, modified_huber, perceptron]}
+        penalty: {type: categorical, choices: [l2, l1, elasticnet]}
+        alpha: {type: float, low: 0.01, high: 1.0, log: true}
+        max_iter: {type: int, low: 500, high: 1000}
+        learning_rate: {type: categorical, choices: [optimal, invscaling, constant]}
+        eta0: {type: float, low: 0.01, high: 1.0, log: true}
+    logreg:
+      fixed: {}
+      params:
+        penalty: {type: categorical, choices: [l1, l2, elasticnet]}
+        solver: {type: categorical, choices: [lbfgs, saga]}
+        C: {type: float, low: 0.01, high: 1.0, log: true}
+        max_iter: {type: int, low: 1000, high: 2000}
+        class_weight: {type: categorical, choices: [balanced, null]}
+        l1_ratio: {type: float, low: 0.0, high: 1.0}
+    dt:
+      fixed: {}
+      params:
+        max_features: {type: categorical, choices: [null, sqrt, log2]}
+        criterion: {type: categorical, choices: [gini, entropy, log_loss]}
+        splitter: {type: categorical, choices: [best, random]}
+        max_depth: {type: int, low: 2, high: 6}
+        min_samples_split: {type: int, low: 2, high: 10}
+        min_samples_leaf: {type: int, low: 1, high: 50}
+regression:
+  target: fare_amount
+  n_trials: 30
+  cv_splits: 5
+  scoring: r2
+  model_path: models/model.pkl
+  models_dir: models/all_models
+  summary_path: models/study_summary.json
+  log_path: logs/train.log
+  models:
+    xgb:
+      fixed: {eval_metric: rmse, n_jobs: -1}
+      params:
+        n_estimators: {type: int, low: 50, high: 100}
+        learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        max_depth: {type: int, low: 2, high: 6}
+        min_child_weight: {type: int, low: 1, high: 20}
+        subsample: {type: float, low: 0.5, high: 1.0}
+        colsample_bytree: {type: float, low: 0.5, high: 1.0}
+        reg_alpha: {type: float, low: 0.0, high: 5.0}
+        reg_lambda: {type: float, low: 0.0, high: 5.0}
+    lgbm:
+      fixed: {verbosity: -1, n_jobs: -1}
+      params:
+        max_depth: {type: int, low: 3, high: 6}
+        num_leaves: {type: int, low: 4, high: 50, max_by_depth: true}
+        n_estimators: {type: int, low: 50, high: 100}
+        learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+        min_child_samples: {type: int, low: 10, high: 30}
+        subsample: {type: float, low: 0.6, high: 1.0}
+        colsample_bytree: {type: float, low: 0.6, high: 1.0}
+        reg_alpha: {type: float, low: 0.0, high: 3.0}
+        reg_lambda: {type: float, low: 0.0, high: 3.0}
+    rf:
+      fixed: {n_jobs: -1}
+      params:
+        n_estimators: {type: int, low: 50, high: 100}
+        max_depth: {type: int, low: 2, high: 6}
+        min_samples_split: {type: int, low: 2, high: 10}
+        min_samples_leaf: {type: int, low: 1, high: 10}
+        max_features: {type: categorical, choices: [sqrt, log2, null]}
+        bootstrap: {type: categorical, choices: [true, false]}
+    sgd:
+      fixed: {}
+      params:
+        loss: {type: categorical, choices: [squared_error, huber, epsilon_insensitive]}
+        penalty: {type: categorical, choices: [l2, l1, elasticnet]}
+        alpha: {type: float, low: 0.01, high: 1.0, log: true}
+        max_iter: {type: int, low: 500, high: 1000}
+        learning_rate: {type: categorical, choices: [invscaling, constant, adaptive]}
+        eta0: {type: float, low: 0.001, high: 0.01, log: true}
+    elasticnet:
+      fixed: {}
+      params:
+        alpha: {type: float, low: 0.01, high: 10.0, log: true}
+        l1_ratio: {type: float, low: 0.0, high: 1.0}
+        max_iter: {type: int, low: 1000, high: 2000}
+    dt:
+      fixed: {}
+      params:
+        criterion: {type: categorical, choices: [squared_error, friedman_mse]}
+        splitter: {type: categorical, choices: [best, random]}
+        max_depth: {type: int, low: 2, high: 6}
+        min_samples_split: {type: int, low: 2, high: 10}
+        min_samples_leaf: {type: int, low: 1, high: 50}
+        max_features: {type: categorical, choices: [null, sqrt, log2]}
+mlflow:
+  tracking_uri: sqlite:///mlflow.db
+  experiment_name: cab_price_prediction
+  train_run_name: exp1
+  run_id_path: reports/mlflow_run_id.txt
+  models_index_path: reports/all_models.json
+  registered_model_name: cab_price_model
+  model_alias: champion
