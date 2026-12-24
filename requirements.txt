@@ -17,9 +17,9 @@ atpublic==8.0.1
 attrs==26.1.0
 billiard==4.3.2
 blinker==1.9.0
+boto3==1.43.117
 botocore==1.43.117
-Brlapi==0.8.6
--e git+https://github.com/Barun-2007/cab_price_prediction.git@65b64818d86c60437401ddcf0a7e2d884db8da30#egg=cab_price
+-e git+https://github.com/Barun-2007/cab_price_prediction.git@20b32cdd8399bfb7abdb0129a6785f23388341d3#egg=cab_price
 cachetools==7.3.6
 celery==5.7.0
 certifi==2026.11.20
@@ -143,6 +143,7 @@ requests==2.34.2
 rich==15.0.0
 ruamel.yaml==0.19.1
 s3fs==2026.9.0
+s3transfer==0.19.5
 scikit-learn==1.7.2
 scipy==1.15.3
 scmrepo==3.6.2
