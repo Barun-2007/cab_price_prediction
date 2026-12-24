@@ -1,0 +1,6 @@
+[core]
+    remote = hf
+['remote "hf"']
+    url = s3://cab_price_bucket/dvc-store
+    endpointurl = https://s3.hf.co/mathenthusiast
+    region = us-east-1
